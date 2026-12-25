@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexmora ERP</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--accent:#0a5ad4;--dark:#0b1f3a;--bg:#f3f6fb;--line:#e2e8f0;--text:#1e293b;--muted:#64748b;--green:#16a34a;--red:#dc2626}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+.hidden{display:none!important}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--dark)}
+.lbox{background:#fff;padding:28px;border-radius:12px;width:340px}
+.lbox img{width:100%;margin-bottom:6px}
+aside{position:fixed;top:0;left:0;bottom:0;width:220px;background:var(--dark);padding:14px;overflow-y:auto}
+aside img{width:100%;background:#fff;border-radius:8px;padding:8px;margin-bottom:14px}
+aside button{display:block;width:100%;text-align:left;background:none;border:0;color:#cbd5e1;padding:9px 10px;border-radius:6px;cursor:pointer;font-size:14px}
+aside button.on,aside button:hover{background:var(--accent);color:#fff}
+main{margin-left:220px;padding:20px}
+h1{font-size:22px;margin:0 0 14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.kpi span{color:var(--muted);font-size:12px}
+.kpi b{display:block;font-size:20px;margin-top:4px}
+.charts{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.cbox{position:relative;height:280px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;color:var(--muted);text-transform:uppercase}
+.r{text-align:right}
+input,select,textarea{padding:7px 9px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;width:100%}
+label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:10px}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;font:inherit}
+.btn.g{background:#e2e8f0;color:var(--text)}
+.btn.r{background:var(--red)}
+.btn.s{padding:4px 9px;font-size:12px}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;background:#e2e8f0}
+.paid{background:#dcfce7;color:#166534}.due{background:#fef3c7;color:#92400e}.over{background:#fee2e2;color:#991b1b}
+.tot{margin-left:auto;width:300px}
+.tot div{display:flex;justify-content:space-between;padding:4px 0}
+.tot .big{font-weight:700;font-size:16px;border-top:2px solid var(--text);margin-top:4px;padding-top:6px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 10px;z-index:9}
+.modal.open{display:flex}
+.sheet{background:#fff;width:820px;max-width:100%;padding:28px;border-radius:8px}
+.doc-head{display:flex;justify-content:space-between;gap:20px;border-bottom:3px solid var(--accent);padding-bottom:12px;margin-bottom:16px}
+.doc-head img{width:220px}
+.doc-head h2{margin:0;color:var(--accent);font-size:24px;text-align:right}
+@media print{body>*:not(.modal){display:none!important}.modal{position:static;background:none;padding:0;display:block}.sheet{width:100%;box-shadow:none;border:0}}
+@media(max-width:800px){aside{position:static;width:auto}main{margin-left:0}.charts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="login" class="hidden">
+  <div class="lbox">
+    <img src="logo.png" alt="Nexmora Engineering">
+    <h2 id="lt" style="text-align:center;margin:8px 0 14px">Sign in</h2>
+    <div id="lnw" class="hidden"><label>Your name</label><input id="ln" style="margin-bottom:10px"></div>
+    <label>Email</label><input id="le" type="email" style="margin-bottom:10px">
+    <label>Password</label><input id="lp" type="password" style="margin-bottom:14px" onkeydown="if(event.key==='Enter')doLogin()">
+    <button class="btn" style="width:100%" id="lbtn" onclick="doLogin()">Sign in</button>
+  </div>
+</div>
+
+<div id="shell" class="hidden"><aside></aside><main id="app"></main></div>
+<div class="modal" id="modal" onclick="if(event.target===this)closeM()"><div class="sheet" id="sheet"></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const today = () => new Date().toISOString().slice(0, 10);
+const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const uid = () => crypto.randomUUID();
+const TN = { QT: 'Quotation', INV: 'Tax Invoice', PI: 'Proforma Invoice' };
+const NAV = [['dash','📊 Dashboard'],['QT','📝 Quotations'],['INV','🧾 Invoices'],['PI','📄 Proforma'],['pay','💰 Payments'],['exp','💸 Expenses'],['cust','👥 Customers'],['item','📦 Items'],['pl','📈 Reports & P&L'],['set','🎨 Customize & Settings']];
+const SCHEMA = {
+  cust: { label: 'Customer', arr: 'customers', f: [['name','Name'],['phone','Phone'],['email','Email'],['gstin','GSTIN'],['addr','Address']] },
+  item: { label: 'Item / Service', arr: 'items', f: [['name','Name'],['hsn','HSN/SAC'],['desc','Description'],['rate','Rate (₹)','number'],['tax','GST %','number']] }
+};
+let S, W = null, view = 'dash', PL = {}, CH = {}, PENDING = [], SETUP = false;
+
+// ---------- api & helpers ----------
+async function run(f) { try { await f(); } catch (e) { alert(e.message); } }
+async function api(p, o = {}) {
+  const r = await fetch('/api' + p, { method: o.m || 'GET', headers: { 'Content-Type': 'application/json' }, body: o.b ? JSON.stringify(o.b) : undefined });
+  if (r.status === 401 && !o.na) { showLogin(); throw new Error('Session expired. Please sign in again.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+async function load() {
+  S = { customers: await api('/customers'), items: await api('/items'), docs: await api('/docs'),
+        payments: await api('/payments'), expenses: await api('/expenses'), settings: await api('/settings') };
+}
+function calc(d) {
+  let sub = 0, tax = 0;
+  (d.lines || []).forEach(l => { const b = base(l); sub += b; tax += b * (+l.tax || 0) / 100; });
+  return { sub, tax, total: sub + tax };
+}
+const base = l => (+l.qty || 0) * (+l.rate || 0) * (1 - (+l.disc || 0) / 100);
+const paidOf = id => S.payments.filter(p => p.inv === id).reduce((a, p) => a + p.amt, 0);
+const bal = d => calc(d).total - paidOf(d.id);
+function stat(d) {
+  if (d.type === 'QT') return d.status;
+  const t = calc(d).total, p = paidOf(d.id);
+  if (p >= t - 0.01) return 'Paid';
+  if (d.due < today()) return 'Overdue';
+  return p > 0 ? 'Partial' : 'Unpaid';
+}
+const kpi = (l, v, c) => `<div class="card kpi" style="margin:0"><span>${l}</span><b style="color:${c || 'inherit'}">${v}</b></div>`;
+
+// ---------- auth ----------
+function showLogin() {
+  $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden');
+  $('#lt').textContent = SETUP ? 'Create admin account' : 'Sign in';
+  $('#lnw').classList.toggle('hidden', !SETUP);
+  $('#lbtn').textContent = SETUP ? 'Create & open ERP' : 'Sign in';
+}
+async function doLogin() {
+  await run(async () => {
+    const b = { email: $('#le').value, password: $('#lp').value };
+    if (SETUP) { b.name = $('#ln').value; await api('/setup', { m: 'POST', b, na: true }); }
+    else await api('/login', { m: 'POST', b, na: true });
+    await start();
+  });
+}
+async function logout() { await api('/logout', { m: 'POST' }); location.reload(); }
+
+// ---------- shell ----------
+async function start() {
+  await load();
+  $('#login').classList.add('hidden'); $('#shell').classList.remove('hidden');
+  $('aside').innerHTML = '<img src="logo.png" alt="Nexmora Engineering">' +
+    NAV.map(([k, l]) => `<button data-p="${k}" onclick="go('${k}')">${l}</button>`).join('') +
+    '<button onclick="logout()">🚪 Logout</button>';
+  PL = { from: new Date().getFullYear() + '-01-01', to: today() };
+  go('dash');
+}
+function go(v) { view = v; render(); }
+async function render() {
+  document.querySelectorAll('aside button[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === (view === 'edit' ? W.type : view)));
+  const pages = { dash, QT: () => list('QT'), INV: () => list('INV'), PI: () => list('PI'), edit: editor, pay, exp,
+                  cust: () => master('cust'), item: () => master('item'), pl, set: settings };
+  PENDING = [];
+  try { $('#app').innerHTML = await pages[view](); }
+  catch (e) { $('#app').innerHTML = `<p style="color:var(--red)">${esc(e.message)}</p>`; }
+  drawCharts();
+}
+function drawCharts() {
+  Object.values(CH).forEach(c => c.destroy()); CH = {};
+  PENDING.forEach(([id, cfg]) => { const el = document.getElementById(id); if (el) CH[id] = new Chart(el, cfg); });
+}
+const monthlyCfg = m => ({ type: 'bar', data: { labels: m.map(x => x.month), datasets: [
+  { label: 'Sales (excl. GST)', data: m.map(x => x.sales), backgroundColor: '#0a5ad4' },
+  { label: 'Expenses', data: m.map(x => x.expenses), backgroundColor: '#f59e0b' },
+  { label: 'Cash received', type: 'line', data: m.map(x => x.cash), borderColor: '#16a34a', backgroundColor: '#16a34a', tension: .3 } ] },
+  options: { responsive: true, maintainAspectRatio: false } });
+const statusCfg = s => ({ type: 'doughnut', data: { labels: Object.keys(s), datasets: [{ data: Object.values(s), backgroundColor: ['#16a34a','#f59e0b','#94a3b8','#dc2626'] }] }, options: { responsive: true, maintainAspectRatio: false } });
+const catCfg = c => ({ type: 'doughnut', data: { labels: Object.keys(c), datasets: [{ data: Object.values(c), backgroundColor: ['#0a5ad4','#f59e0b','#16a34a','#dc2626','#7c3aed','#0891b2','#db2777','#64748b'] }] }, options: { responsive: true, maintainAspectRatio: false } });
+
+// ---------- dashboard ----------
+async function dash() {
+  const y = new Date().getFullYear(), r = await api(`/reports?from=${y}-01-01&to=${today()}`);
+  PENDING.push(['cM', monthlyCfg(r.monthly)], ['cS', statusCfg(r.status)]);
+  return `<h1>Dashboard ${y}</h1>
+  <div class="grid">${kpi('Sales (excl. GST)', inr(r.sales))}${kpi('Cash received', inr(r.cash))}${kpi('Expenses', inr(r.expTotal))}
+    ${kpi('Net profit', inr(r.net), r.net >= 0 ? 'var(--green)' : 'var(--red)')}${kpi('Outstanding (all)', inr(r.outstanding))}
+    ${kpi('Overdue invoices', r.status.Overdue, r.status.Overdue ? 'var(--red)' : '')}</div>
+  <div class="charts">
+    <div class="card"><b>Monthly sales vs expenses</b><div class="cbox"><canvas id="cM"></canvas></div></div>
+    <div class="card"><b>Invoice status (all time)</b><div class="cbox"><canvas id="cS"></canvas></div></div>
+  </div>
+  <div class="card"><b>Recent documents</b>${docTable(S.docs.slice(-8).reverse())}</div>`;
+}
+
+function docTable(list) {
+  if (!list.length) return '<p style="color:var(--muted)">No documents yet.</p>';
+  const cls = { Paid: 'paid', Overdue: 'over', Unpaid: 'due', Partial: 'due' };
+  return `<table><tr><th>No.</th><th>Type</th><th>Customer</th><th>Date</th><th>Status</th><th class="r">Total</th><th></th></tr>` +
+  list.map(d => { const c = S.customers.find(x => x.id === d.cust), st = stat(d);
+    return `<tr><td>${esc(d.no)}</td><td>${TN[d.type]}</td><td>${esc(c?.name || '-')}</td><td>${d.date}</td>
+    <td><span class="tag ${cls[st] || ''}">${st}</span></td><td class="r">${inr(calc(d).total)}</td>
+    <td class="r"><button class="btn s g" onclick="openDoc('${d.id}')">Open</button> <button class="btn s g" onclick="printDoc('${d.id}')">Print</button></td></tr>`; }).join('') + '</table>';
+}
+
+// ---------- documents ----------
+function list(t) {
+  return `<div class="bar"><h1 style="margin:0;flex:1">${TN[t]}s</h1><button class="btn" onclick="newDoc('${t}')">+ New ${TN[t]}</button></div>
+  <div class="card">${docTable(S.docs.filter(d => d.type === t).reverse())}</div>`;
+}
+function newDoc(t) {
+  W = { id: uid(), type: t, no: '', date: today(), due: addDays(today(), 15), cust: '', status: t === 'QT' ? 'Draft' : 'Unpaid',
+        notes: '', custom: {}, lines: [{ item: '', desc: '', qty: 1, rate: 0, disc: 0, tax: S.settings.tax.defaultGst }] };
+  view = 'edit'; render();
+}
+function openDoc(id) { W = JSON.parse(JSON.stringify(S.docs.find(x => x.id === id))); view = 'edit'; render(); }
+function addLine() { W.lines.push({ item: '', desc: '', qty: 1, rate: 0, disc: 0, tax: S.settings.tax.defaultGst }); render(); }
+function delLine(i) { W.lines.splice(i, 1); render(); }
+function setL(i, k, v) {
+  W.lines[i][k] = +v || 0;
+  $('#la' + i).textContent = inr(base(W.lines[i]));
+  $('#tot').innerHTML = totHtml(calc(W));
+}
+function pickItem(i, id) {
+  const it = S.items.find(x => x.id === id), l = W.lines[i];
+  l.item = id;
+  if (it) { l.desc = it.name + (it.desc ? ' - ' + it.desc : ''); l.rate = it.rate; l.tax = it.tax; }
+  render();
+}
+const totHtml = c => `<div><span>Subtotal</span><span>${inr(c.sub)}</span></div><div><span>GST</span><span>${inr(c.tax)}</span></div><div class="big"><span>Total</span><span>${inr(c.total)}</span></div>`;
+const custOpts = sel => '<option value="">-- Select customer --</option>' + S.customers.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+const itemOpts = sel => '<option value="">-- Select item --</option>' + S.items.map(i => `<option value="${i.id}" ${i.id === sel ? 'selected' : ''}>${esc(i.name)}</option>`).join('');
+
+function editor() {
+  const t = W.type, saved = S.docs.some(d => d.id === W.id), c = calc(W), cf = S.settings.customFields?.docs || [];
+  const statusField = t === 'QT'
+    ? `<select onchange="W.status=this.value">${['Draft','Sent','Accepted','Rejected','Converted'].map(s => `<option ${s === W.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`
+    : `<div style="padding:8px">${stat(W)}</div>`;
+  return `<div class="bar noprint"><h1 style="margin:0;flex:1">${saved ? esc(W.no) : 'New ' + TN[t]}</h1>
+    <button class="btn g" onclick="go('${t}')">Back</button>
+    <button class="btn" onclick="saveDoc()">Save</button>
+    ${t !== 'INV' ? '<button class="btn g" onclick="toInv()">Convert to Invoice</button>' : ''}
+    <button class="btn g" onclick="printDoc(null,true)">Preview / Print</button>
+    ${saved ? '<button class="btn r" onclick="delDoc()">Delete</button>' : ''}</div>
+  <div class="card">
+    <div class="row">
+      <div><label>Customer</label><select onchange="W.cust=this.value">${custOpts(W.cust)}</select></div>
+      <div><label>Date</label><input type="date" value="${W.date}" onchange="W.date=this.value"></div>
+      <div><label>${t === 'INV' ? 'Due date' : 'Valid till'}</label><input type="date" value="${W.due}" onchange="W.due=this.value"></div>
+      <div><label>Status</label>${statusField}</div>
+    </div>
+    ${cf.length ? `<div class="row">${cf.map(f => `<div><label>${esc(f.label)}</label><input value="${esc(W.custom?.[f.key] || '')}" oninput="W.custom=W.custom||{};W.custom['${f.key}']=this.value"></div>`).join('')}</div>` : ''}
+    <table><tr><th style="width:24%">Item</th><th>Description</th><th style="width:9%">Qty</th><th style="width:12%">Rate</th><th style="width:8%">Disc %</th><th style="width:8%">GST %</th><th class="r" style="width:13%">Amount</th><th></th></tr>
+    ${W.lines.map((l, i) => `<tr>
+      <td><select onchange="pickItem(${i},this.value)">${itemOpts(l.item)}</select></td>
+      <td><input value="${esc(l.desc)}" oninput="W.lines[${i}].desc=this.value"></td>
+      <td><input type="number" min="0" value="${l.qty}" oninput="setL(${i},'qty',this.value)"></td>
+      <td><input type="number" min="0" value="${l.rate}" oninput="setL(${i},'rate',this.value)"></td>
+      <td><input type="number" min="0" value="${l.disc || 0}" oninput="setL(${i},'disc',this.value)"></td>
+      <td><input type="number" min="0" value="${l.tax}" oninput="setL(${i},'tax',this.value)"></td>
+      <td class="r" id="la${i}">${inr(base(l))}</td>
+      <td><button class="btn s r" onclick="delLine(${i})">×</button></td></tr>`).join('')}
+    </table>
+    <button class="btn g s" style="margin-top:10px" onclick="addLine()">+ Add line</button>
+    <div class="row" style="margin-top:14px"><div><label>Notes / Terms</label><textarea rows="3" oninput="W.notes=this.value">${esc(W.notes)}</textarea></div></div>
+    <div class="tot" id="tot">${totHtml(c)}</div>
+  </div>`;
+}
+async function saveDoc() {
+  if (!W.cust) return alert('Please select a customer');
+  await run(async () => { W = await api('/docs', { m: 'POST', b: W }); await load(); view = 'edit'; render(); });
+}
+async function toInv() {
+  await run(async () => {
+    const orig = S.docs.find(d => d.id === W.id);
+    if (orig && orig.type === 'QT') await api('/docs', { m: 'POST', b: { ...orig, status: 'Converted' } });
+    const inv = { ...W, id: uid(), type: 'INV', no: '', date: today(), due: addDays(today(), 15), status: 'Unpaid' };
+    W = await api('/docs', { m: 'POST', b: inv });
+    await load(); view = 'edit'; render();
+  });
+}
+async function delDoc() {
+  if (!confirm('Delete this document and its payments?')) return;
+  const t = W.type;
+  await run(async () => { await api('/docs/' + W.id, { m: 'DELETE' }); await load(); go(t); });
+}
+async function delRec(e, id) {
+  if (!confirm('Delete this record?')) return;
+  await run(async () => { await api(`/${e}/${id}`, { m: 'DELETE' }); await load(); render(); });
+}
+
+function printDoc(id, fromW) {
+  const d = fromW ? W : S.docs.find(x => x.id === id), T = S.settings.template, C = S.settings.company;
+  const cu = S.customers.find(x => x.id === d.cust) || {}, t = calc(d), paid = d.type === 'QT' ? 0 : paidOf(d.id);
+  const cf = (S.settings.customFields?.docs || []).filter(f => d.custom?.[f.key]);
+  const sh = $('#sheet');
+  sh.style.setProperty('--accent', T.accent || '#0a5ad4');
+  sh.innerHTML = `<div class="doc-head"><div>
+      <img src="logo.png" alt="Nexmora Engineering">
+      <div style="font-size:12px;color:#475569;margin-top:6px"><b>${esc(C.name)}</b><br>${esc(C.addr)}<br>GSTIN: ${esc(C.gstin)} · ${esc(C.phone)} · ${esc(C.email)}</div></div>
+    <div><h2>${esc(T.titles?.[d.type] || TN[d.type])}</h2>
+      <div style="text-align:right;font-size:13px;margin-top:6px">No: <b>${esc(d.no || '(draft)')}</b><br>Date: ${d.date}<br>${d.type === 'INV' ? 'Due' : 'Valid till'}: ${d.due}
+      ${cf.map(f => `<br>${esc(f.label)}: ${esc(d.custom[f.key])}`).join('')}</div></div></div>
+  <div style="margin-bottom:14px"><b>Bill To</b><br>${esc(cu.name || '')}<br>${esc(cu.addr || '')}<br>GSTIN: ${esc(cu.gstin || '-')}</div>
+  <table><tr><th>#</th><th>Item & Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Disc</th><th class="r">GST</th><th class="r">Amount</th></tr>
+  ${d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.desc)}</td><td class="r">${l.qty}</td><td class="r">${inr(l.rate)}</td><td class="r">${l.disc || 0}%</td><td class="r">${l.tax}%</td><td class="r">${inr(base(l) * (1 + (+l.tax || 0) / 100))}</td></tr>`).join('')}</table>
+  <div class="tot" style="margin-top:12px"><div><span>Subtotal</span><span>${inr(t.sub)}</span></div><div><span>GST</span><span>${inr(t.tax)}</span></div><div class="big"><span>Total</span><span>${inr(t.total)}</span></div>
+  ${paid ? `<div><span>Paid</span><span>${inr(paid)}</span></div><div><b>Balance</b><b>${inr(t.total - paid)}</b></div>` : ''}</div>
+  <div style="margin-top:18px;font-size:12px;color:#475569">${T.showBank ? `<b>Bank details:</b> ${esc(C.bank)}<br>` : ''}<b>Terms:</b> ${esc(T.terms)}<br>${esc(d.notes || '')}</div>
+  ${T.showSign ? `<div style="margin-top:30px;text-align:right;font-size:12px">For ${esc(C.name)}<br><br><br>${esc(C.signatory)}</div>` : ''}
+  <div style="margin-top:20px;text-align:center;font-size:12px;color:var(--muted)">${esc(T.footer)}</div>
+  <div class="noprint bar" style="margin:20px 0 0"><button class="btn" onclick="window.print()">Print / Save as PDF</button><button class="btn g" onclick="closeM()">Close</button></div>`;
+  $('#modal').classList.add('open');
+}
+function closeM() { $('#modal').classList.remove('open'); }
+
+// ---------- payments & expenses ----------
+function pay() {
+  const open = S.docs.filter(d => d.type !== 'QT' && bal(d) > 0.01);
+  const rows = S.payments.slice().sort((a, b) => b.date.localeCompare(a.date));
+  return `<h1>Payments</h1>
+  <div class="card"><div class="row">
+    <div><label>Invoice / Proforma</label><select id="pinv">${open.map(d => `<option value="${d.id}">${esc(d.no)} — ${inr(bal(d))} due</option>`).join('') || '<option value="">No open invoices</option>'}</select></div>
+    <div><label>Amount (₹)</label><input id="pamt" type="number" min="0"></div>
+    <div><label>Date</label><input id="pdt" type="date" value="${today()}"></div>
+    <div><label>Mode</label><select id="pmode">${['Bank Transfer','UPI','Cash','Cheque','Card'].map(m => `<option>${m}</option>`).join('')}</select></div>
+  </div><button class="btn" onclick="addPay()">Record Payment</button></div>
+  <div class="card"><table><tr><th>Date</th><th>Document</th><th>Mode</th><th class="r">Amount</th><th></th></tr>
+  ${rows.map(p => `<tr><td>${p.date}</td><td>${esc(S.docs.find(x => x.id === p.inv)?.no || '-')}</td><td>${p.mode}</td><td class="r">${inr(p.amt)}</td>
+    <td class="r"><button class="btn s r" onclick="delRec('payments','${p.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="5">No payments yet</td></tr>'}
+  </table></div>`;
+}
+async function addPay() {
+  const inv = $('#pinv').value, amt = +$('#pamt').value;
+  if (!inv || !amt) return alert('Select an invoice and enter an amount');
+  await run(async () => {
+    await api('/payments', { m: 'POST', b: { inv, amt, date: $('#pdt').value, mode: $('#pmode').value } });
+    await load(); render();
+  });
+}
+function exp() {
+  const rows = S.expenses.slice().sort((a, b) => b.date.localeCompare(a.date));
+  const cats = S.settings.expenseCats || [];
+  return `<h1>Expenses</h1>
+  <div class="card"><div class="row">
+    <div><label>Date</label><input id="edt" type="date" value="${today()}"></div>
+    <div><label>Category</label><select id="ecat">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+    <div><label>Amount (₹)</label><input id="eamt" type="number" min="0"></div>
+    <div><label>Note</label><input id="enote"></div>
+  </div><button class="btn" onclick="addExp()">Add Expense</button></div>
+  <div class="card"><table><tr><th>Date</th><th>Category</th><th>Note</th><th class="r">Amount</th><th></th></tr>
+  ${rows.map(e => `<tr><td>${e.date}</td><td>${esc(e.cat)}</td><td>${esc(e.note)}</td><td class="r">${inr(e.amt)}</td>
+    <td class="r"><button class="btn s r" onclick="delRec('expenses','${e.id}')">Delete</button></td></tr>`).join('')}
+  </table></div>`;
+}
+async function addExp() {
+  await run(async () => {
+    await api('/expenses', { m: 'POST', b: { date: $('#edt').value, cat: $('#ecat').value, amt: +$('#eamt').value || 0, note: $('#enote').value } });
+    await load(); render();
+  });
+}
+
+// ---------- customers & items ----------
+function master(k) {
+  const M = SCHEMA[k];
+  return `<h1>${M.label}s</h1>
+  <div class="card"><div class="row">${M.f.map(([n, l, t]) => `<div><label>${l}</label><input id="m_${n}" type="${t || 'text'}"></div>`).join('')}</div>
+  <button class="btn" onclick="addM('${k}')">Add ${M.label}</button></div>
+  <div class="card"><table><tr>${M.f.map(f => `<th>${f[1]}</th>`).join('')}<th></th></tr>
+  ${S[M.arr].map(r => `<tr>${M.f.map(([n]) => `<td>${esc(r[n])}</td>`).join('')}<td class="r"><button class="btn s r" onclick="delRec('${M.arr}','${r.id}')">Delete</button></td></tr>`).join('')}
+  </table></div>`;
+}
+async function addM(k) {
+  const M = SCHEMA[k], o = {};
+  M.f.forEach(([n, , t]) => { const v = $('#m_' + n).value; o[n] = t === 'number' ? (+v || 0) : v.trim(); });
+  if (!o[M.f[0][0]]) return alert('Name is required');
+  await run(async () => { await api('/' + M.arr, { m: 'POST', b: o }); await load(); render(); });
+}
+
+// ---------- reports & P&L ----------
+function quick(v) {
+  const n = new Date(), y = n.getFullYear();
+  if (v === 'ytd') PL = { from: y + '-01-01', to: today() };
+  if (v === 'm') PL = { from: `${y}-${String(n.getMonth() + 1).padStart(2, '0')}-01`, to: today() };
+  if (v === 'all') PL = { from: '2000-01-01', to: '2100-12-31' };
+  render();
+}
+async function pl() {
+  const r = await api(`/reports?from=${PL.from}&to=${PL.to}`);
+  PENDING.push(['cPL', monthlyCfg(r.monthly)], ['cCat', catCfg(r.cats)]);
+  const line = (l, v, st = '') => `<tr><td style="${st}">${l}</td><td class="r" style="${st}">${inr(v)}</td></tr>`;
+  return `<div class="bar noprint"><h1 style="margin:0;flex:1">Reports & P&L</h1><button class="btn g" onclick="window.print()">Print</button></div>
+  <div class="card"><div class="row">
+    <div><label>From</label><input type="date" value="${PL.from}" onchange="PL.from=this.value;render()"></div>
+    <div><label>To</label><input type="date" value="${PL.to}" onchange="PL.to=this.value;render()"></div>
+    <div><label>Quick range</label><select onchange="quick(this.value)"><option value="">Choose</option><option value="m">This month</option><option value="ytd">This year</option><option value="all">All time</option></select></div>
+  </div><p style="color:var(--muted);font-size:12px;margin:0">Accrual basis: sales = invoices dated in this period (excl. GST). Expenses = recorded expenses in this period.</p></div>
+  <div class="charts">
+    <div class="card"><table><tr><th>Particulars</th><th class="r">Amount</th></tr>
+      <tr><td colspan="2"><b>Income</b></td></tr>
+      ${line('Sales revenue (excl. GST)', r.sales)}
+      <tr><td colspan="2"><b>Operating expenses</b></td></tr>
+      ${Object.entries(r.cats).map(([c, v]) => line('&nbsp;&nbsp;&nbsp;' + esc(c), v)).join('') || '<tr><td colspan="2" style="color:var(--muted)">No expenses in this period</td></tr>'}
+      ${line('<b>Total expenses</b>', r.expTotal)}
+      ${line('<b>Net profit / (loss)</b>', r.net, `font-size:16px;color:${r.net >= 0 ? 'var(--green)' : 'var(--red)'}`)}
+      <tr><td>Net margin</td><td class="r">${r.sales ? (r.net / r.sales * 100).toFixed(1) : '0.0'}%</td></tr>
+    </table></div>
+    <div class="card"><b>Expenses by category</b><div class="cbox"><canvas id="cCat"></canvas></div></div>
+  </div>
+  <div class="grid">${kpi('GST collected (liability)', inr(r.gst))}${kpi('Cash received', inr(r.cash))}${kpi('Outstanding (all invoices)', inr(r.outstanding))}</div>
+  <div class="card"><b>Monthly sales vs expenses</b><div class="cbox" style="height:300px"><canvas id="cPL"></canvas></div></div>
+  <div class="card"><b>Monthly breakdown</b><table><tr><th>Month</th><th class="r">Sales</th><th class="r">Expenses</th><th class="r">Cash</th><th class="r">Profit</th></tr>
+  ${r.monthly.map(m => `<tr><td>${m.month}</td><td class="r">${inr(m.sales)}</td><td class="r">${inr(m.expenses)}</td><td class="r">${inr(m.cash)}</td><td class="r">${inr(m.sales - m.expenses)}</td></tr>`).join('') || '<tr><td colspan="5">No data in this period</td></tr>'}
+  </table></div>`;
+}
+
+// ---------- customize & settings ----------
+function settings() {
+  const C = S.settings.company, T = S.settings.template, N = S.settings.numbering;
+  const cf = (S.settings.customFields?.docs || []).map(f => f.label).join(', ');
+  const inp = (id, l, v, t = 'text') => `<div><label>${l}</label><input id="${id}" type="${t}" value="${esc(v)}"></div>`;
+  return `<h1>Customize & Settings</h1>
+  <div class="card"><b>Company</b><div class="row">${inp('c_name','Company name',C.name)}${inp('c_addr','Address',C.addr)}${inp('c_gstin','GSTIN',C.gstin)}${inp('c_phone','Phone',C.phone)}${inp('c_email','Email',C.email)}${inp('c_bank','Bank details (A/c, IFSC, UPI)',C.bank)}${inp('c_sign','Signatory name',C.signatory)}</div></div>
+  <div class="card"><b>Document template</b>
+    <div class="row">${inp('t_accent','Accent colour',T.accent,'color')}${inp('t_QT','Quotation title',T.titles.QT)}${inp('t_INV','Invoice title',T.titles.INV)}${inp('t_PI','Proforma title',T.titles.PI)}</div>
+    <div class="row">${inp('t_terms','Terms & conditions',T.terms)}${inp('t_footer','Footer note',T.footer)}</div>
+    <p style="margin:6px 0"><label style="display:inline"><input type="checkbox" id="t_bank" ${T.showBank ? 'checked' : ''} style="width:auto"> Show bank details</label> &nbsp; &nbsp; <label style="display:inline"><input type="checkbox" id="t_showsign" ${T.showSign ? 'checked' : ''} style="width:auto"> Show signature block</label></p>
+  </div>
+  <div class="card"><b>Numbering, tax & custom fields</b>
+    <div class="row">${inp('n_QT','Quotation prefix',N.QT)}${inp('n_INV','Invoice prefix',N.INV)}${inp('n_PI','Proforma prefix',N.PI)}${inp('s_gst','Default GST %',S.settings.tax.defaultGst,'number')}</div>
+    <div class="row">${inp('s_cats','Expense categories (comma separated)',(S.settings.expenseCats || []).join(', '))}${inp('s_cf','Extra fields on documents (comma separated, e.g. Project, PO Number)',cf)}</div>
+  </div>
+  <button class="btn" onclick="saveSettings()">Save Settings</button>`;
+}
+async function saveSettings() {
+  const v = id => $('#' + id).value;
+  const s = {
+    company: { name: v('c_name'), addr: v('c_addr'), gstin: v('c_gstin'), phone: v('c_phone'), email: v('c_email'), bank: v('c_bank'), signatory: v('c_sign') },
+    template: { accent: v('t_accent'), titles: { QT: v('t_QT'), INV: v('t_INV'), PI: v('t_PI') }, terms: v('t_terms'), footer: v('t_footer'),
+                showBank: $('#t_bank').checked, showSign: $('#t_showsign').checked },
+    numbering: { QT: v('n_QT'), INV: v('n_INV'), PI: v('n_PI') },
+    tax: { defaultGst: +v('s_gst') || 0 },
+    expenseCats: v('s_cats').split(',').map(x => x.trim()).filter(Boolean),
+    customFields: { ...S.settings.customFields, docs: v('s_cf').split(',').map(x => x.trim()).filter(Boolean)
+      .map(l => ({ key: l.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label: l })) }
+  };
+  await run(async () => { await api('/settings', { m: 'PUT', b: s }); await load(); alert('Settings saved'); render(); });
+}
+
+// ---------- start ----------
+function quickRangeNote() {}
+(async () => {
+  const st = await fetch('/api/status').then(r => r.json());
+  SETUP = st.setup;
+  if (st.loggedIn) await run(start); else showLogin();
+})();
+</script>
+</body>
+</html>

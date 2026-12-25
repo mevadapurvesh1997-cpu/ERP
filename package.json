@@ -1,0 +1,17 @@
+{
+  "name": "nexmora-erp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nexmora Engineering - Online accounts & ERP",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "better-sqlite3": "^11.0.0"
+  }
+}
